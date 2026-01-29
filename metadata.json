@@ -1,0 +1,7 @@
+{
+  "name": "Newton the Cat - Math World",
+  "description": "An interactive math learning game for children featuring Newton the Cat, powered by Gemini AI for intelligent tutoring and encouragement.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
