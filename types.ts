@@ -6,6 +6,16 @@ export enum ZoneType {
   DIVISION = 'div'
 }
 
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export interface Reward {
+  id: string;
+  name: string;
+  icon: string;
+  rarity: Rarity;
+  description: string;
+}
+
 export interface Zone {
   id: ZoneType;
   name: string;
@@ -28,4 +38,6 @@ export interface GameState {
   rewards: string[];
   equippedHat: string | null;
   isInventoryOpen: boolean;
+  level: number;
+  streak: number;
 }

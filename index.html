@@ -3,35 +3,81 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>העולם של ניוטון - משחק חשבון</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Newton’s Math Odyssey</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Varela+Round&display=swap" rel="stylesheet">
   <style>
+    :root {
+      --primary-glow: #3b82f6;
+      --secondary-glow: #9333ea;
+    }
+
     body {
       font-family: 'Varela Round', sans-serif;
       overflow: hidden;
       touch-action: manipulation;
+      background: #020617;
+      cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 24 24'%3E%3Cpath fill='%23ffffff' d='M12 2c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm-5 4c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm10 0c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zM4 11c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm16 0c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm-8 4c-3.3 0-6 2.7-6 6h12c0-3.3-2.7-6-6-6z'/%3E%3C/svg%3E"), auto;
     }
-    .custom-shadow {
-      box-shadow: 0 10px 0 0 rgba(0,0,0,0.1);
+    
+    .aurora-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background: 
+        radial-gradient(circle at 20% 20%, #1e40af 0%, transparent 40%),
+        radial-gradient(circle at 80% 80%, #7e22ce 0%, transparent 40%),
+        radial-gradient(circle at 50% 50%, #0f172a 0%, #020617 100%);
+      opacity: 0.6;
+      animation: aurora-shift 30s infinite alternate linear;
     }
-    .press-effect:active {
-      transform: translateY(4px);
-      box-shadow: 0 4px 0 0 rgba(0,0,0,0.1);
+
+    /* אפקט רעש יוקרתי להורדת המראה הדיגיטלי "השטוח" */
+    .aurora-bg::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+      opacity: 0.05;
+      pointer-events: none;
     }
-    @keyframes float {
+
+    @keyframes aurora-shift {
+      0% { transform: scale(1) rotate(0deg); }
+      100% { transform: scale(1.2) rotate(5deg); }
+    }
+
+    .glass-panel {
+      background: rgba(255, 255, 255, 0.75);
+      backdrop-filter: blur(25px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.4);
+      box-shadow: 
+        0 4px 6px -1px rgba(0, 0, 0, 0.1),
+        0 10px 30px -5px rgba(0, 0, 0, 0.1),
+        inset 0 0 20px rgba(255, 255, 255, 0.5);
+    }
+
+    .juicy-button {
+      transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.35);
+      box-shadow: 0 8px 0 0 rgba(0,0,0,0.1);
+    }
+    .juicy-button:active {
+      transform: scale(0.92) translateY(4px);
+      box-shadow: 0 2px 0 0 rgba(0,0,0,0.1);
+    }
+
+    .float-anim {
+      animation: softFloat 4s ease-in-out infinite;
+    }
+    @keyframes softFloat {
       0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-15px); }
+      50% { transform: translateY(-12px); }
     }
-    .animate-float {
-      animation: float 3s ease-in-out infinite;
-    }
-    input::-webkit-outer-spin-button,
-    input::-webkit-inner-spin-button {
-      -webkit-appearance: none;
-      margin: 0;
-    }
+
+    .ltr { direction: ltr; }
+    ::-webkit-scrollbar { display: none; }
   </style>
 <script type="importmap">
 {
@@ -44,7 +90,8 @@
 }
 </script>
 </head>
-<body class="bg-blue-50">
+<body>
+  <div class="aurora-bg"></div>
   <div id="root"></div>
 </body>
 </html>

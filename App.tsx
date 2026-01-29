@@ -1,9 +1,11 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Zone, ZoneType, Question, GameState } from './types';
-import { ZONES, HATS, NEWTON_IMAGE } from './constants';
-import { getGeminiHint, getGreeting } from './services/geminiService';
+import { Zone, ZoneType, Question, GameState, Reward, Rarity } from './types';
+import { ZONES, REWARDS, NEWTON_IMAGE } from './constants';
+import { getGeminiHintStream, getGreeting } from './services/geminiService';
 import { soundManager } from './components/SoundManager';
+
+declare var confetti: any;
 
 const App: React.FC = () => {
   const [state, setState] = useState<GameState>({
@@ -12,108 +14,96 @@ const App: React.FC = () => {
     rewards: JSON.parse(localStorage.getItem('rewards') || '[]'),
     equippedHat: localStorage.getItem('equippedHat') || null,
     isInventoryOpen: false,
+    level: parseInt(localStorage.getItem('level') || '1'),
+    streak: 0,
   });
 
   const [question, setQuestion] = useState<Question | null>(null);
   const [userInput, setUserInput] = useState('');
-  const [bubbleText, setBubbleText] = useState('היי! מוכנים למשימה? 😊');
+  const [bubbleText, setBubbleText] = useState('');
   const [isNewtonHappy, setIsNewtonHappy] = useState(false);
   const [isNewtonSad, setIsNewtonSad] = useState(false);
   const [isLoadingHint, setIsLoadingHint] = useState(false);
-  const [showConfetti, setShowConfetti] = useState(false);
-  const [canScroll, setCanScroll] = useState(false);
+  const [newReward, setNewReward] = useState<Reward | null>(null);
 
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const fetchGreeting = async () => {
-      const g = await getGreeting();
-      setBubbleText(g);
-    };
-    fetchGreeting();
-  }, []);
+  // פלטת צבעי פסטל רכים שמשתנים בצורה חלקה לפי שלב
+  const getLevelTheme = () => {
+    const themes = [
+      { gradient: 'from-blue-50 to-indigo-100', accent: 'indigo-500' },
+      { gradient: 'from-rose-50 to-pink-100', accent: 'rose-500' },
+      { gradient: 'from-purple-50 to-violet-100', accent: 'purple-500' },
+      { gradient: 'from-emerald-50 to-teal-100', accent: 'emerald-500' },
+      { gradient: 'from-amber-50 to-orange-100', accent: 'orange-500' }
+    ];
+    return themes[(state.level - 1) % themes.length];
+  };
+
+  const currentTheme = getLevelTheme();
 
   useEffect(() => {
     localStorage.setItem('rewards', JSON.stringify(state.rewards));
     localStorage.setItem('equippedHat', state.equippedHat || '');
-  }, [state.rewards, state.equippedHat]);
+    localStorage.setItem('level', state.level.toString());
+  }, [state.rewards, state.equippedHat, state.level]);
 
-  // Focus input whenever a new question is generated
   useEffect(() => {
-    if (question && inputRef.current) {
-      inputRef.current.focus();
+    getGreeting().then(setBubbleText);
+  }, []);
+
+  useEffect(() => {
+    if (question) {
+      const timer = setTimeout(() => inputRef.current?.focus(), 150);
+      return () => clearTimeout(timer);
     }
   }, [question]);
 
-  // Check for scrollability
-  useEffect(() => {
-    const checkScroll = () => {
-      if (scrollContainerRef.current) {
-        const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
-        setCanScroll(scrollHeight > clientHeight && scrollTop + clientHeight < scrollHeight - 5);
-      }
-    };
-    
-    checkScroll();
-    const timer = setTimeout(checkScroll, 100);
-    return () => clearTimeout(timer);
-  }, [bubbleText]);
-
-  const handleScroll = () => {
-    if (scrollContainerRef.current) {
-      const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
-      setCanScroll(scrollHeight > clientHeight && scrollTop + clientHeight < scrollHeight - 5);
-    }
+  const triggerVictoryConfetti = (rarity: Rarity) => {
+    const end = Date.now() + (rarity === 'legendary' ? 4000 : 2000);
+    (function frame() {
+      confetti({ particleCount: 15, angle: 60, spread: 55, origin: { x: 0, y: 0.6 } });
+      confetti({ particleCount: 15, angle: 120, spread: 55, origin: { x: 1, y: 0.6 } });
+      if (Date.now() < end) requestAnimationFrame(frame);
+    }());
   };
 
   const generateQuestion = useCallback((zone: Zone) => {
     const rand = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
-    let a, b, ans, op, text;
+    let a, b, ans, op;
+    const difficultyMult = Math.min(state.level, 15);
 
     switch (zone.id) {
-      case ZoneType.ADDITION:
-        a = rand(10, 50); b = rand(10, 50); ans = a + b; op = '+'; break;
-      case ZoneType.SUBTRACTION:
-        a = rand(40, 95); b = rand(10, a - 5); ans = a - b; op = '-'; break;
-      case ZoneType.MULTIPLICATION:
-        a = rand(2, 9); b = rand(2, 9); ans = a * b; op = '×'; break;
-      case ZoneType.DIVISION:
-        b = rand(2, 9); ans = rand(2, 9); a = b * ans; op = '÷'; break;
-      default:
-        a = 1; b = 1; ans = 2; op = '+';
+      case ZoneType.ADDITION: a = rand(5, 20 + difficultyMult * 3); b = rand(5, 20 + difficultyMult * 3); ans = a + b; op = '+'; break;
+      case ZoneType.SUBTRACTION: a = rand(20, 50 + difficultyMult * 5); b = rand(1, a - 5); ans = a - b; op = '-'; break;
+      case ZoneType.MULTIPLICATION: a = rand(2, 10); b = rand(2, 10); ans = a * b; op = '×'; break;
+      case ZoneType.DIVISION: b = rand(2, 9); ans = rand(2, 9); a = b * ans; op = '÷'; break;
+      default: a = 1; b = 1; ans = 2; op = '+';
     }
 
-    text = `${a} ${op} ${b}`;
-    setQuestion({ text, answer: ans, a, b, operator: op });
+    setQuestion({ text: `${a} ${op} ${b}`, answer: ans, a, b, operator: op });
     setUserInput('');
-    // Ensure focus is back on input
-    setTimeout(() => inputRef.current?.focus(), 50);
-  }, []);
-
-  const enterZone = (zone: Zone) => {
-    setState(prev => ({ ...prev, currentZone: zone, progress: 0 }));
-    generateQuestion(zone);
-    setBubbleText(`ברוכים הבאים ל${zone.name}!`);
-  };
-
-  const goHome = () => {
-    setState(prev => ({ ...prev, currentZone: null, progress: 0 }));
-    setBubbleText('לאן נטייל עכשיו? 🌍');
-  };
+  }, [state.level]);
 
   const handleCheck = async () => {
-    if (!question || userInput.trim() === '') return;
-    
-    if (parseInt(userInput) === question.answer) {
+    const val = parseInt(userInput);
+    if (isNaN(val) || !question) return;
+
+    if (val === question.answer) {
       soundManager.playSuccess();
       setIsNewtonHappy(true);
-      setBubbleText('מעולה! תשובה נכונה! 🌟');
-      const newProgress = state.progress + 20;
-      setState(prev => ({ ...prev, progress: newProgress }));
-      if (newProgress >= 100) unlockReward();
+      const newStreak = state.streak + 1;
+      const newProgress = state.progress + 25;
       
-      // Faster transition (800ms instead of 1500ms) for smoother flow
+      if (newProgress >= 100) {
+        setState(p => ({ ...p, progress: 0, level: p.level + 1, streak: newStreak }));
+        unlockReward();
+      } else {
+        setState(p => ({ ...p, progress: newProgress, streak: newStreak }));
+        setBubbleText(newStreak >= 5 ? `מדהים! רצף של ${newStreak} תשובות! 💎` : 'נכון מאוד! אתה תותח! ⭐');
+        confetti({ particleCount: 30, spread: 60, origin: { y: 0.7 } });
+      }
+
       setTimeout(() => {
         setIsNewtonHappy(false);
         if (state.currentZone) generateQuestion(state.currentZone);
@@ -121,189 +111,183 @@ const App: React.FC = () => {
     } else {
       soundManager.playError();
       setIsNewtonSad(true);
-      setBubbleText('אופס, כמעט! רוצה לדעת איך לפתור? לחץ על הנורה! 🤔');
-      setTimeout(() => {
-        setIsNewtonSad(false);
-        inputRef.current?.focus();
-      }, 500);
+      setState(p => ({ ...p, streak: 0 }));
+      setBubbleText('לא נורא, נסה שוב! אני כאן איתך. 🐾');
+      setTimeout(() => setIsNewtonSad(false), 500);
     }
   };
 
   const unlockReward = () => {
-    const unearned = HATS.filter(h => !state.rewards.includes(h));
-    if (unearned.length > 0) {
-      const newHat = unearned[Math.floor(Math.random() * unearned.length)];
-      setState(prev => ({ ...prev, rewards: [...prev.rewards, newHat], progress: 0 }));
-      setBubbleText(`איזה יופי! קיבלת: ${newHat} 🎁`);
-      triggerFireworks();
+    const locked = REWARDS.filter(r => !state.rewards.includes(r.id));
+    if (locked.length > 0) {
+      const reward = locked[Math.floor(Math.random() * locked.length)];
+      setNewReward(reward);
+      setState(p => ({ ...p, rewards: [...p.rewards, reward.id] }));
+      triggerVictoryConfetti(reward.rarity);
     }
-  };
-
-  const triggerFireworks = () => {
-    setShowConfetti(true);
-    setTimeout(() => setShowConfetti(false), 3000);
   };
 
   const getHint = async () => {
     if (!question || !state.currentZone) return;
-    soundManager.playMeow();
     setIsLoadingHint(true);
-    setBubbleText('אני חושב על הסבר טוב... 🐈');
-    const hint = await getGeminiHint(question, state.currentZone.id);
-    setBubbleText(hint);
+    soundManager.playMeow();
+    setBubbleText('בוא נחשוב ביחד... 🐱');
+    await getGeminiHintStream(question, state.currentZone.id, setBubbleText);
     setIsLoadingHint(false);
   };
 
-  const toggleInventory = () => setState(prev => ({ ...prev, isInventoryOpen: !prev.isInventoryOpen }));
-  
-  const equipHat = (hat: string | null) => {
-    setState(prev => ({ ...prev, equippedHat: hat, isInventoryOpen: false }));
-  };
-
-  const renderBubbleContent = () => {
-    return bubbleText.split('\n').map((line, idx) => (
-      <div key={idx} className={`${line.trim() ? 'mb-2' : 'h-2'} text-right w-full`}>
-        {line}
-      </div>
-    ));
-  };
+  const equippedReward = REWARDS.find(r => r.id === state.equippedHat);
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-gradient-to-b from-sky-300 via-sky-100 to-emerald-200">
+    <div className={`relative w-full h-screen flex flex-col select-none overflow-hidden text-right transition-all duration-1000 bg-gradient-to-b ${currentTheme.gradient}`} dir="rtl">
       
-      {/* Header UI */}
-      <div className="absolute top-0 w-full p-6 flex justify-between items-start z-40">
-        <div className="flex flex-col gap-4">
-          <button onClick={goHome} className="text-5xl press-effect drop-shadow-md">🏠</button>
-          <div className="relative">
-            <button onClick={toggleInventory} className="text-5xl press-effect drop-shadow-md">🧺</button>
-            {state.isInventoryOpen && (
-              <div className="absolute top-16 right-0 bg-white p-4 rounded-3xl shadow-2xl border-4 border-blue-200 grid grid-cols-4 gap-2 min-w-[300px] z-50 animate-in fade-in slide-in-from-right-4 duration-300">
-                {state.rewards.length === 0 ? (
-                  <p className="col-span-4 text-sm text-gray-500 text-center py-4 font-bold">הסל ריק! פתור תרגילים כדי לקבל פרסים.</p>
-                ) : (
-                  <>
-                    <button 
-                      onClick={() => equipHat(null)} 
-                      className="text-5xl p-2 hover:bg-red-50 rounded-xl transition-transform active:scale-90 flex items-center justify-center border-2 border-dashed border-red-200"
-                      title="הסר כובע"
-                    >
-                      🚫
-                    </button>
-                    {state.rewards.map((h, i) => (
-                      <button 
-                        key={i} 
-                        onClick={() => equipHat(h)} 
-                        className={`text-6xl p-2 rounded-xl transition-transform active:scale-90 ${state.equippedHat === h ? 'bg-blue-100 border-2 border-blue-400' : 'hover:bg-blue-50'}`}
-                      >
-                        {h}
-                      </button>
-                    ))}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+      {/* HEADER - RESPONSIVE HEIGHT */}
+      <header className="flex-shrink-0 w-full h-[10vh] px-[5vw] flex justify-between items-center z-[100] relative bg-white/30 backdrop-blur-xl border-b border-white/40 shadow-sm">
+        <div className="flex gap-3">
+          <button onClick={() => setState(p => ({ ...p, currentZone: null }))} className="glass-panel juicy-button w-[8vh] h-[8vh] max-w-[60px] max-h-[60px] rounded-xl flex items-center justify-center text-2xl">🏠</button>
+          <button onClick={() => setState(p => ({ ...p, isInventoryOpen: true }))} className="glass-panel juicy-button w-[8vh] h-[8vh] max-w-[60px] max-h-[60px] rounded-xl flex items-center justify-center text-2xl relative">
+            🎒
+            {state.rewards.length > 0 && <span className="absolute -top-1 -right-1 w-5 h-5 bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center rounded-full border border-white">{state.rewards.length}</span>}
+          </button>
         </div>
 
-        <div className="flex flex-col items-end gap-2">
-          <div className="text-2xl font-black text-blue-900 drop-shadow-sm bg-white/50 px-4 py-1 rounded-full">
-            {state.currentZone ? state.currentZone.name : 'העולם של ניוטון'}
+        <div className="flex flex-col items-end">
+          <div className="flex items-center gap-2">
+            {state.streak >= 3 && <span className="bg-orange-400 text-white px-2 py-0.5 rounded-full font-bold text-[10px] animate-pulse">🔥 {state.streak}</span>}
+            <div className="text-slate-800 font-black text-[3vh]">שלב {state.level}</div>
           </div>
           {state.currentZone && (
-            <div className="w-48 h-6 bg-gray-200 rounded-full border-4 border-white overflow-hidden shadow-inner">
-              <div className="h-full bg-gradient-to-r from-green-400 to-green-600 transition-all duration-500" style={{ width: `${state.progress}%` }} />
+            <div className="w-[15vw] h-2 bg-slate-300/30 rounded-full mt-1 overflow-hidden">
+              <div className={`h-full bg-${currentTheme.accent} transition-all duration-1000`} style={{ width: `${state.progress}%` }} />
             </div>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* Main Content */}
-      <div className="flex items-center justify-center h-full pt-20">
+      {/* MAIN GAME AREA - FITS ANY SCREEN */}
+      <main className="flex-1 flex flex-col items-center justify-center p-4 z-10 overflow-hidden">
         {!state.currentZone ? (
-          <div className="grid grid-cols-2 gap-8 p-4">
+          <div className="grid grid-cols-2 gap-[3vmin] w-full max-w-4xl max-h-[70vh]">
             {ZONES.map(zone => (
-              <button key={zone.id} onClick={() => enterZone(zone)} className={`w-40 h-40 md:w-56 md:h-56 rounded-[3rem] flex flex-col items-center justify-center gap-4 text-white font-bold text-xl md:text-2xl animate-float transition-transform hover:scale-105 shadow-xl border-t-8 border-white/30 bg-gradient-to-br ${zone.bgGradient}`}>
-                <span className="text-6xl md:text-8xl drop-shadow-lg">{zone.icon}</span>
-                <span>{zone.name}</span>
+              <button 
+                key={zone.id} 
+                onClick={() => { setState(p => ({ ...p, currentZone: zone })); generateQuestion(zone); }} 
+                className={`juicy-button group p-[4vmin] rounded-[3vmin] bg-gradient-to-br ${zone.bgGradient} text-white shadow-lg flex flex-col items-center gap-4 border-t-2 border-white/30 hover:scale-[1.03] transition-all`}
+              >
+                <div className="text-[10vmin] drop-shadow-md group-hover:rotate-6 transition-transform">{zone.icon}</div>
+                <span className="text-[4vmin] font-black">{zone.name}</span>
               </button>
             ))}
           </div>
         ) : (
-          <div className="flex flex-col items-center gap-8 bg-white/90 p-10 rounded-[4rem] shadow-2xl border-b-[12px] border-blue-200 max-w-lg w-full mx-4">
-            <h2 className="text-7xl font-mono font-black text-blue-900 tracking-widest ltr direction-ltr" style={{ unicodeBidi: 'isolate' }}>
-              {question?.text}
-            </h2>
-            <input 
-              ref={inputRef}
-              type="number" 
-              value={userInput} 
-              onChange={(e) => setUserInput(e.target.value)} 
-              placeholder="?" 
-              className="w-40 h-24 text-5xl text-center border-8 border-blue-400 rounded-3xl outline-none focus:ring-4 ring-blue-200 transition-all bg-white font-mono" 
-              autoFocus 
-              onKeyDown={(e) => e.key === 'Enter' && handleCheck()} 
-            />
-            <div className="flex gap-4 w-full">
-              <button onClick={handleCheck} className="flex-1 py-6 bg-gradient-to-b from-purple-500 to-purple-700 text-white font-black text-2xl rounded-3xl press-effect border-b-8 border-purple-900 shadow-lg">בדיקה</button>
-              <button onClick={getHint} disabled={isLoadingHint} className="w-24 bg-yellow-400 text-3xl rounded-3xl press-effect border-b-8 border-yellow-600 shadow-lg flex items-center justify-center disabled:opacity-50">{isLoadingHint ? '⏳' : '💡'}</button>
+          <div className="w-full max-w-2xl flex flex-col items-center gap-[4vh] animate-in fade-in zoom-in-95 duration-500">
+            {/* EXERCISE PANEL - ADAPTIVE SIZES */}
+            <div className="glass-panel p-[5vh] rounded-[4vmin] w-full flex flex-col items-center gap-[4vh] shadow-xl border-white bg-white/90">
+              
+              <div className="text-[clamp(60px,12vh,160px)] font-black text-slate-900 ltr leading-none select-none text-center drop-shadow-sm">
+                {question?.text}
+              </div>
+
+              <div className="w-full max-w-[300px]">
+                <input 
+                  ref={inputRef} 
+                  type="number" 
+                  inputMode="numeric" 
+                  value={userInput} 
+                  onChange={e => setUserInput(e.target.value)} 
+                  onKeyDown={e => e.key === 'Enter' && handleCheck()} 
+                  placeholder="?" 
+                  className="w-full h-[12vh] bg-white border-4 border-slate-100 rounded-3xl text-center text-[8vh] font-black text-indigo-600 shadow-inner focus:border-indigo-400 transition-all outline-none" 
+                />
+              </div>
+
+              <div className="flex gap-4 w-full max-w-[400px]">
+                <button onClick={handleCheck} className="juicy-button flex-[3] py-[2vh] bg-indigo-500 text-white font-black text-[3vh] rounded-2xl shadow-[0_6px_0_0_#3f37c9] border-t border-white/20">בדיקה!</button>
+                <button onClick={getHint} disabled={isLoadingHint} className="juicy-button flex-1 bg-amber-400 text-[4vh] rounded-2xl shadow-[0_6px_0_0_#d97706] flex items-center justify-center border-t border-white/20">
+                  {isLoadingHint ? '⏳' : '💡'}
+                </button>
+              </div>
             </div>
           </div>
         )}
-      </div>
+      </main>
 
-      {/* Newton The Cat Container */}
-      <div className={`fixed bottom-8 right-8 w-48 md:w-64 z-50 transition-all duration-300 pointer-events-none ${isNewtonHappy ? 'scale-110 -rotate-6' : ''} ${isNewtonSad ? 'animate-shake' : ''}`}>
-        
-        {/* Speech Bubble Above Newton */}
-        <div className="absolute bottom-[110%] left-1/2 -translate-x-1/2 mb-4 w-80 md:w-96 bg-white p-6 rounded-[2.5rem] shadow-2xl border-4 border-blue-100 relative pointer-events-auto">
-          <div 
-            ref={scrollContainerRef}
-            onScroll={handleScroll}
-            className="max-h-64 overflow-y-auto scrollbar-hide scroll-smooth p-2"
-          >
-            <div className="text-lg md:text-xl font-bold text-blue-900 leading-relaxed text-right flex flex-col">
-              {renderBubbleContent()}
-            </div>
-          </div>
+      {/* FOOTER - FIXED PROPORTION (25% OF SCREEN) */}
+      <footer className="flex-shrink-0 w-full h-[25vh] flex items-end justify-center px-[5vw] pb-[2vh] z-50 pointer-events-none">
+        <div className="w-full max-w-5xl flex items-end justify-end gap-[3vw]">
           
-          {/* Scroll Down Indicator */}
-          {canScroll && (
-            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 animate-bounce text-blue-400 pointer-events-none">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={4} d="M19 9l-7 7-7-7" />
-              </svg>
+          {/* BUBBLE - ADAPTIVE SIZE */}
+          <div className="glass-panel p-[2.5vh] rounded-[2.5vmin] shadow-lg pointer-events-auto flex-1 max-w-[40vw] relative mb-[4vh] border-white bg-white/95 border-2">
+            <div className="text-[clamp(16px,2.2vh,28px)] font-black text-slate-800 leading-tight text-right h-[8vh] overflow-y-auto scrollbar-hide">
+              {bubbleText || 'היי! בוא נלמד חשבון!'}
             </div>
-          )}
-
-          {/* Bubble Tail */}
-          <div className="absolute -bottom-4 left-1/2 -translate-x-1/2 w-8 h-8 bg-white border-r-4 border-b-4 border-blue-100 rotate-45"></div>
-        </div>
-
-        {state.equippedHat && (
-          <div className="absolute top-[-15%] left-1/2 -translate-x-1/2 -translate-y-[40%] text-7xl md:text-9xl drop-shadow-md z-10 transition-transform">
-            {state.equippedHat}
+            <div className="absolute -bottom-3 right-10 w-6 h-6 rotate-45 bg-white border-b-2 border-r-2 border-white" />
           </div>
-        )}
-        <img src={NEWTON_IMAGE} alt="Newton" className="w-full drop-shadow-2xl relative z-0" />
-      </div>
 
-      {showConfetti && (
-        <div className="fixed inset-0 pointer-events-none z-[100] flex items-center justify-center">
-          <div className="text-9xl animate-bounce">🎉🏆🎊</div>
+          {/* NEWTON AVATAR - RELATIVE TO SCREEN HEIGHT */}
+          <div className={`relative w-[22vh] h-[22vh] float-anim pointer-events-auto origin-bottom transition-all shrink-0 ${isNewtonHappy ? 'scale-110' : ''} ${isNewtonSad ? 'animate-[shake_0.5s]' : ''}`}>
+            {equippedReward && (
+              <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-[60%] text-[10vh] drop-shadow-xl z-20">
+                {equippedReward.icon}
+              </div>
+            )}
+            <img 
+              src={NEWTON_IMAGE} 
+              alt="Newton" 
+              className="w-full h-full object-cover rounded-[4vmin] shadow-2xl border-4 border-white cursor-pointer bg-slate-900" 
+              onClick={() => { soundManager.playMeow(); setBubbleText("מיאווו! אני אוהב לפתור תרגילים! 🐈‍⬛"); }} 
+            />
+          </div>
+        </div>
+      </footer>
+
+      {/* MODALS - FIXED SCALING TO 80% OF SCREEN */}
+      {state.isInventoryOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[300] flex items-center justify-center p-6 animate-in fade-in">
+          <div className="bg-white w-full max-w-3xl h-[80vh] rounded-[3vmin] shadow-2xl flex flex-col overflow-hidden border-4 border-white">
+            <div className="p-6 border-b flex justify-between items-center bg-slate-50">
+              <h2 className="text-3xl font-black text-slate-900 italic">האוסף שלי 🎒</h2>
+              <button onClick={() => setState(p => ({ ...p, isInventoryOpen: false }))} className="w-10 h-10 glass-panel rounded-xl flex items-center justify-center text-xl juicy-button">✕</button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-8 grid grid-cols-4 gap-6 scrollbar-hide">
+              {REWARDS.map(reward => {
+                const isUnlocked = state.rewards.includes(reward.id);
+                const isEquipped = state.equippedHat === reward.id;
+                return (
+                  <button key={reward.id} disabled={!isUnlocked} onClick={() => setState(p => ({ ...p, equippedHat: isEquipped ? null : reward.id, isInventoryOpen: false }))}
+                    className={`relative p-4 rounded-2xl border-b-4 transition-all flex flex-col items-center gap-2 ${isUnlocked ? 'bg-white shadow-md juicy-button' : 'bg-slate-200 opacity-30 grayscale'} ${isEquipped ? 'ring-4 ring-indigo-400 border-indigo-500' : 'border-slate-100'}`}>
+                    <div className="text-5xl">{isUnlocked ? reward.icon : '🔒'}</div>
+                    <div className="text-[10px] font-black text-slate-900 text-center leading-tight">{isUnlocked ? reward.name : 'נעול'}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {newReward && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-lg flex items-center justify-center z-[400] p-8 animate-in fade-in">
+          <div className="bg-white p-10 rounded-[3rem] w-full max-w-md text-center border-t-[15px] border-indigo-500 shadow-2xl animate-in zoom-in-95">
+            <div className="text-8xl mb-6 animate-bounce">{newReward.icon}</div>
+            <h2 className="text-4xl font-black text-slate-950 mb-2">פרס חדש!</h2>
+            <h3 className="text-2xl font-black text-indigo-600 mb-4">{newReward.name}</h3>
+            <p className="text-lg text-slate-500 mb-8 italic leading-snug">"{newReward.description}"</p>
+            <button onClick={() => setNewReward(null)} className="juicy-button w-full py-4 bg-indigo-500 text-white font-black text-xl rounded-2xl">יששש! 🤩</button>
+          </div>
         </div>
       )}
 
       <style>{`
-        .direction-ltr { direction: ltr; }
-        .scrollbar-hide::-webkit-scrollbar { display: none; }
-        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
         @keyframes shake {
           0%, 100% { transform: translateX(0); }
-          25% { transform: translateX(-15px); }
-          75% { transform: translateX(15px); }
+          25% { transform: translateX(-8px); }
+          75% { transform: translateX(8px); }
         }
-        .animate-shake { animation: shake 0.5s ease-in-out; }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        .ltr { direction: ltr; }
+        body { margin: 0; padding: 0; height: 100vh; width: 100vw; overflow: hidden; }
       `}</style>
     </div>
   );
